@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Cop Chase Escape Game</title>
+<!-- Office.js: only does anything when this page runs inside a PowerPoint add-in -->
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+    body {
+        margin: 0;
+        overflow: hidden;
+        background: #222;
+        color: white;
+        font-family: Arial, sans-serif;
+    }
+    #player {
+        width: 30px;
+        height: 30px;
+        background: lime;
+        position: absolute;
+        top: 200px;
+        left: 200px;
+    }
+    #cop {
+        width: 30px;
+        height: 30px;
+        background: red;
+        position: absolute;
+        top: 50px;
+        left: 50px;
+    }
+    #timer {
+        position: fixed;
+        top: 10px;
+        left: 10px;
+        font-size: 24px;
+    }
+    #gameOver {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 48px;
+        display: none;
+        text-align: center;
+    }
+    #status {
+        font-size: 18px;
+        margin-top: 10px;
+        color: #aaa;
+    }
+</style>
+</head>
+<body>
+
+<div id="player"></div>
+<div id="cop"></div>
+<div id="timer">60</div>
+<div id="gameOver"><div id="resultText"></div><div id="status"></div></div>
+
+<script>
+let player = document.getElementById("player");
+let cop = document.getElementById("cop");
+let timerDisplay = document.getElementById("timer");
+let gameOverText = document.getElementById("gameOver");
+let resultText = document.getElementById("resultText");
+let statusText = document.getElementById("status");
+
+let keys = {};
+let gameRunning = true;
+let timeLeft = 60;
+
+// Player movement
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+function movePlayer() {
+    if (!gameRunning) return;
+
+    let speed = 5;
+    let x = player.offsetLeft;
+    let y = player.offsetTop;
+
+    if (keys["ArrowUp"]) y -= speed;
+    if (keys["ArrowDown"]) y += speed;
+    if (keys["ArrowLeft"]) x -= speed;
+    if (keys["ArrowRight"]) x += speed;
+
+    player.style.left = x + "px";
+    player.style.top = y + "px";
+}
+
+// Cop chase logic
+function moveCop() {
+    if (!gameRunning) return;
+
+    let px = player.offsetLeft;
+    let py = player.offsetTop;
+    let cx = cop.offsetLeft;
+    let cy = cop.offsetTop;
+
+    let speed = 2;
+
+    if (cx < px) cx += speed;
+    if (cx > px) cx -= speed;
+    if (cy < py) cy += speed;
+    if (cy > py) cy -= speed;
+
+    cop.style.left = cx + "px";
+    cop.style.top = cy + "px";
+
+    // Collision detection -> player died
+    if (Math.abs(px - cx) < 30 && Math.abs(py - cy) < 30) {
+        endGame(false);
+    }
+}
+
+// Timer countdown
+function countdown() {
+    if (!gameRunning) return;
+
+    timeLeft--;
+    timerDisplay.textContent = timeLeft;
+
+    // Time ran out without getting caught -> player survived
+    if (timeLeft <= 0) {
+        endGame(true);
+    }
+}
+
+// Send the result to PowerPoint
+function reportToPowerPoint(survived) {
+    let message = survived ? "I survived!" : "I died!";
+    let secondsSurvived = 60 - timeLeft;
+    let sent = false;
+
+    // 1) Running inside a PowerPoint add-in: write the result onto the current slide
+    try {
+        if (typeof Office !== "undefined" && Office.context && Office.context.document) {
+            Office.context.document.setSelectedDataAsync(
+                message,
+                { coercionType: Office.CoercionType.Text },
+                result => {
+                    statusText.textContent =
+                        result.status === Office.AsyncResultStatus.Succeeded
+                            ? "Result sent to PowerPoint"
+                            : "Couldn't send to PowerPoint";
+                }
+            );
+            sent = true;
+        }
+    } catch (err) {
+        console.error("Office.js error:", err);
+    }
+
+    // 2) Embedded in a page/iframe/add-in host: post the result to the parent window
+    try {
+        if (window.parent !== window) {
+            window.parent.postMessage(
+                { type: "escapeGameResult", survived: survived, message: message, secondsSurvived: secondsSurvived },
+                "*"
+            );
+            sent = true;
+        }
+    } catch (err) {
+        console.error("postMessage error:", err);
+    }
+
+    if (!sent) {
+        statusText.textContent = "Not connected to PowerPoint (open this game inside a PowerPoint add-in)";
+    }
+}
+
+// End game
+function endGame(survived) {
+    if (!gameRunning) return;
+    gameRunning = false;
+
+    resultText.textContent = survived ? "YOU ESCAPED!" : "BUSTED!";
+    gameOverText.style.display = "block";
+
+    reportToPowerPoint(survived);
+}
+
+// Game loop
+setInterval(movePlayer, 20);
+setInterval(moveCop, 20);
+setInterval(countdown, 1000);
+</script>
+
+</body>
+</html>
